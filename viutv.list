@@ -9,6 +9,8 @@ DOMAIN-SUFFIX,viu.com
 DOMAIN-SUFFIX,cdn.viu.com
 DOMAIN-SUFFIX,api.viu.com
 DOMAIN-SUFFIX,auth.viu.com
+DOMAIN-SUFFIX,accelerationcdn.com
+DOMAIN-SUFFIX,dvelej3sjvq25.cloudfront.net
 #HOY软件
 DOMAIN-SUFFIX,hoy.tv
 DOMAIN-SUFFIX,hkai.io
