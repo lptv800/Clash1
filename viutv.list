@@ -3,7 +3,7 @@ DOMAIN-SUFFIX,viu.tv
 DOMAIN-SUFFIX,static.viu.tv
 DOMAIN-SUFFIX,api.viu.now.com
 DOMAIN-SUFFIX,viu.now.com
-DOMAIN-SUFFIX,now.com
+DOMAIN-REGEX,^cdn[0-9]{2,3}r?\.now\.com$
 DOMAIN-REGEX,^ewcdn[0-9]{2,3}\.nowe\.com$
 DOMAIN-SUFFIX,viu.com
 DOMAIN-SUFFIX,cdn.viu.com
