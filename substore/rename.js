@@ -267,6 +267,7 @@ const REGION_ROWS = [
   ["TL","东帝汶","Timor-Leste",["Timor-Leste"],[]],
   ["CN","中国","China",["中国大陆","大陆","Mainland China","PRC"],["北京","上海","广州","深圳","杭州","成都","重庆","Beijing","Shanghai","Guangzhou","Shenzhen"]],
 ];
+
 function codeToFlag(code) {
   return [...code].map((char) => String.fromCodePoint(char.charCodeAt(0) + 127397)).join("");
 }
@@ -590,6 +591,17 @@ function log(message) {
   if (config.debug && typeof console !== "undefined" && console.log)
     console.log("[region-rename] " + message);
 }
+
+// 提取节点特征（用于分组）
+function getFeature(name) {
+  let n = name;
+  n = n.replace(/^[A-Za-z]{2,6}[·\s]*/gi, ""); 
+  n = n.replace(/香港|HK|🇭🇰|台湾|TW|日本|JP|新加坡|SG|美国|US|韩国|KR|英国|UK|德国|DE/ig, "");
+  n = n.replace(/[|·\-_,\s]+/g, " ");
+  n = n.replace(/\d+$/g, ""); 
+  return n.trim() || "节点";
+}
+
 function transformProxy(proxy, index, sourceAirport) {
   const originalName = String(proxy.name || "");
   const reason = clearReason(originalName);
@@ -597,18 +609,4 @@ function transformProxy(proxy, index, sourceAirport) {
     log("DROP " + JSON.stringify(originalName) + " (" + reason + ")");
     return null;
   }
-  if (!multiplierAllowed(originalName)) {
-    log(
-      "DROP " +
-        JSON.stringify(originalName) +
-        " (multiplier:" +
-        config.multiplier +
-        ")",
-    );
-    return null;
-  }
-  const found = findRegion(originalName);
-  if (!found && config.unknown === "drop") {
-    log("DROP " + JSON.stringify(originalName) + " (unknown)");
-    return null;
-  }
+ 
