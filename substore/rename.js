@@ -40,6 +40,7 @@
  *   fgf=分隔符                  新增前缀和旗帜的分隔符，默认空格
  *   unknown=keep|drop|mark      未识别地区：保留、删除或标记，默认 keep
  *   include=关键词1+关键词2     至少命中一个关键词才保留
+ *   blkey=关键词1+关键词2       命中关键词保留
  *   exclude=关键词1+关键词2     命中任意关键词即删除，优先于 include
  *   case=true|false             include/exclude 是否区分大小写，默认 false
  *   multiplier=all|normal|high|max:N
