@@ -609,4 +609,165 @@ function transformProxy(proxy, index, sourceAirport) {
     log("DROP " + JSON.stringify(originalName) + " (" + reason + ")");
     return null;
   }
- 
+  if (!multiplierAllowed(originalName)) {
+    log(
+      "DROP " +
+        JSON.stringify(originalName) +
+        " (multiplier:" +
+        config.multiplier +
+        ")",
+    );
+    return null;
+  }
+  const found = findRegion(originalName);
+  if (!found && config.unknown === "drop") {
+    log("DROP " + JSON.stringify(originalName) + " (unknown)");
+    return null;
+  }
+
+  let name = originalName;
+  if (found) {
+    if (config.format === "compact") {
+      name = compactName(originalName, found.region, sourceAirport);
+    } else {
+      const canonical = outputRegion(found.region);
+      name =
+        name.slice(0, found.index) +
+        canonical +
+        name.slice(found.index + found.value.length);
+      name = normalizeRegionAliases(name, found.region, canonical, found.index);
+      if (config.flag) name = stripFlags(name);
+    }
+  } else if (config.unknown === "mark") {
+    const mark =
+      config.out === "en"
+        ? "Unknown Region"
+        : config.out === "code"
+          ? "UN"
+          : "未知地区";
+    name = mark + config.separator + name;
+  }
+  if (!(found && config.format === "compact")) {
+    name = addPrefix(name, found ? found.region : null, sourceAirport);
+  }
+  const result = { ...proxy, name };
+  if (config.blockQuic === "on") result["block-quic"] = "on";
+  if (config.blockQuic === "off") result["block-quic"] = "off";
+  
+  const feature = getFeature(name);
+
+  log(
+    "KEEP " +
+      JSON.stringify(originalName) +
+      " -> " +
+      JSON.stringify(name) +
+      (found
+        ? " [" + found.alias + " => " + found.region.code + "]"
+        : " [unknown]"),
+  );
+  return {
+    proxy: result,
+    region: found ? found.region : null,
+    regionIndex: found ? found.regionIndex : Number.MAX_SAFE_INTEGER,
+    feature: feature,
+    index,
+  };
+}
+
+function removeSequence(name) {
+  return name
+    .replace(/(?:\s*[-_|#]\s*|\s+)0\d{1,2}(?=$|[\s\-_|#])/g, "")
+    .replace(/(?:\s*(?:#|节点|Node)\s*)\d{1,3}\s*$/i, "")
+    .replace(/([A-Za-z\u4E00-\u9FFF])0\d{1,2}\s*$/, "$1")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+function renumber(items) {
+  if (config.number === "remove") {
+    items.forEach((item) => {
+      item.proxy.name = removeSequence(item.proxy.name);
+    });
+    return items;
+  }
+  if (config.number !== "region") return items;
+  
+  const groups = {};
+  items.forEach((item) => {
+    // 核心修改：按 地区 + 特征 生成复合 Key
+    const regionCode = item.region ? item.region.code : "UNKNOWN";
+    const key = `${regionCode}_${item.feature}`;
+    (groups[key] || (groups[key] = [])).push(item);
+  });
+
+  Object.keys(groups).forEach((key) => {
+    const group = groups[key];
+    // 同一组内按原始序号排，保证编号稳定
+    group.sort((a, b) => a.index - b.index);
+
+    group.forEach((item, index) => {
+      const base = removeSequence(item.proxy.name)
+        .replace(/(?:\s*[-_|#]\s*|\s+)\d{1,3}\s*$/, "")
+        .trim();
+      item.proxy.name =
+        config.one && group.length === 1
+          ? base
+          : base + config.separator + String(index + 1).padStart(2, "0");
+    });
+  });
+  return items;
+}
+
+function sortItems(items) {
+  if (config.sort === "region") {
+    items.sort((a, b) => {
+      // 1. 先按地区排
+      if (a.regionIndex !== b.regionIndex) {
+        return a.regionIndex - b.regionIndex;
+      }
+      // 2. 同地区按特征名称排
+      const featureCompare = a.feature.localeCompare(b.feature, "zh-CN");
+      if (featureCompare !== 0) return featureCompare;
+      // 3. 如果特征也一样，按原始顺序排
+      return a.index - b.index;
+    });
+  } else if (config.sort === "name") {
+    items.sort(
+      (a, b) =>
+        a.proxy.name.localeCompare(b.proxy.name, "zh-CN") || a.index - b.index,
+    );
+  }
+  return items;
+}
+
+function operator(proxies, targetPlatform, context) {
+  const fallbackAirport = contextAirportName(context);
+  const stats = {
+    input: proxies.length,
+    kept: 0,
+    dropped: 0,
+    matched: 0,
+    unknown: 0,
+  };
+  let items = proxies
+    .map((proxy, index) =>
+      transformProxy(
+        proxy,
+        index,
+        cleanAirportName(proxy._subDisplayName) || cleanAirportName(proxy._subName) || fallbackAirport,
+      ),
+    )
+    .filter((item) => {
+      if (!item) {
+        stats.dropped++;
+        return false;
+      }
+      stats.kept++;
+      if (item.region) stats.matched++;
+      else stats.unknown++;
+      return true;
+    });
+  items = sortItems(renumber(items));
+  log("SUMMARY " + JSON.stringify(stats));
+  return items.map((item) => item.proxy);
+}
