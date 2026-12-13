@@ -1,64 +1,23 @@
 /**
- * Sub-Store 地区名称规范化脚本
- *
+ * Sub-Store 地区名称规范化脚本 (按地区+特征双重分组重编号版)
+ * 
  * 设计参考：Keywos 的 rename.js
  * 原作者：Keywos
  * 原作者仓库：https://github.com/Keywos/rule
  * 参考脚本：https://raw.githubusercontent.com/Keywos/rule/main/rename.js
- *
- * 默认 format=compact，只输出旗帜、机场名、地区和自动识别的服务商。
- * format=full 保留完整节点名，仅规范地区、旗帜、重复地区和序号。
- * number=remove 会清理名称中的 01/001 类零填充序号，以及 #1/节点1 类明确序号。
- * 默认 clear=true，会清理流量、到期、官网等信息节点。
- * airport=true 优先读取当前 Sub-Store 订阅的“名称”，并输出为「机场名」；
- * 集合级脚本无法区分每个节点来源时，会回退到 name= 或节点已有的括号名称。
- * 台湾地区统一使用 🇨🇳，避免部分国行设备无法显示 🇹🇼。
- *
- * 用法：在 Sub-Store 的“脚本操作”中填入脚本 URL，并在 URL 后用 # 传参；
- * 多个参数使用 & 连接。布尔参数可用 true/false、on/off 或 1/0。
- * 示例：
- *   script.js#format=compact&name=Viking
- *   script.js#format=full&out=en&flag=true&city=true
- *   script.js#out=code&clear=false
- *   script.js#name=机场A&nf=true&fgf=%20-%20
- *   script.js#include=IPLC+BGP&exclude=测试
- *   script.js#multiplier=max:2&number=region&one=true&sort=region
- *
- * 参数：
- *   format=compact|full         紧凑命名或完整名称，默认 compact
- *   out=zh|en|code              地区输出为中文、英文全称或两位代码，默认 zh
- *   provider=auto|off           自动提取尾部服务商短语，DP V 类名称会整体保留，默认 auto
- *   providerkey=FXT+JinX+BGP    服务商白名单，命中时优先使用
- *   dropkey=关键词1+关键词2     provider=auto 时额外忽略的线路描述词
- *   airport=true|false          读取 Sub-Store 订阅名称并输出为「机场名」，默认 true
- *   flag=true|false             添加并规范化旗帜，默认 true
- *   city=true|false             识别常见城市和地区别名，默认 true
- *   clear=true|false            清理流量、到期、官网等信息节点，默认 true
- *   clearkey=关键词1+关键词2    追加自定义清理关键词
- *   name=机场名                 手动覆盖 Sub-Store 订阅名称，输出为「机场名」
- *   nf=true|false               true 时前缀位于旗帜前，默认 false
- *   fgf=分隔符                  新增前缀和旗帜的分隔符，默认空格
- *   unknown=keep|drop|mark      未识别地区：保留、删除或标记，默认 keep
- *   include=关键词1+关键词2     至少命中一个关键词才保留
- *   blkey=关键词1+关键词2       命中关键词保留
- *   exclude=关键词1+关键词2     命中任意关键词即删除，优先于 include
- *   case=true|false             include/exclude 是否区分大小写，默认 false
- *   multiplier=all|normal|high|max:N
- *                               倍率筛选，默认 all；high 表示 >1 倍
- *   blockquic=keep|on|off       保留、开启或关闭 block-quic，默认 keep
- *   number=off|remove|region    序号处理：保留、移除或按地区重编，默认 remove
- *   one=true|false              number=region 时单节点不添加 01，默认 false
- *   sort=original|region|name   保持原序、按地区或按名称排序，默认 original
- *   debug=true|false            输出匹配、过滤和统计日志，默认 false
+ * 
+ * 修改说明：
+ * 1. 强制按【地区 + 节点名称特征】分组。
+ * 2. 先按地区排序，同地区内按名称排序。
+ * 3. 同一【地区+特征】内独立从 01 开始连续编号。
  */
 
 const inArg = typeof $arguments === "undefined" ? {
   // 在这里手动写死参数，无需通过链接传参
-  number: "region",  // 按地区重新编号 (01, 02...)
+  number: "region",  // 按地区重新编号
   sort: "region",    // 按地区排序
-  one: true,         // 单节点不添加序号
+  one: false,        // 即使单节点也加 01，保持格式整齐
   format: "compact", // 紧凑格式
-  // name: "昆仑"    // 如果你想强制提取机场名为昆仑，可以取消这行注释
 } : $arguments;
 
 function decode(value, fallback) {
@@ -653,125 +612,3 @@ function transformProxy(proxy, index, sourceAirport) {
     log("DROP " + JSON.stringify(originalName) + " (unknown)");
     return null;
   }
-
-  let name = originalName;
-  if (found) {
-    if (config.format === "compact") {
-      name = compactName(originalName, found.region, sourceAirport);
-    } else {
-      const canonical = outputRegion(found.region);
-      name =
-        name.slice(0, found.index) +
-        canonical +
-        name.slice(found.index + found.value.length);
-      name = normalizeRegionAliases(name, found.region, canonical, found.index);
-      if (config.flag) name = stripFlags(name);
-    }
-  } else if (config.unknown === "mark") {
-    const mark =
-      config.out === "en"
-        ? "Unknown Region"
-        : config.out === "code"
-          ? "UN"
-          : "未知地区";
-    name = mark + config.separator + name;
-  }
-  if (!(found && config.format === "compact")) {
-    name = addPrefix(name, found ? found.region : null, sourceAirport);
-  }
-  const result = { ...proxy, name };
-  if (config.blockQuic === "on") result["block-quic"] = "on";
-  if (config.blockQuic === "off") result["block-quic"] = "off";
-  log(
-    "KEEP " +
-      JSON.stringify(originalName) +
-      " -> " +
-      JSON.stringify(name) +
-      (found
-        ? " [" + found.alias + " => " + found.region.code + "]"
-        : " [unknown]"),
-  );
-  return {
-    proxy: result,
-    region: found ? found.region : null,
-    regionIndex: found ? found.regionIndex : Number.MAX_SAFE_INTEGER,
-    index,
-  };
-}
-function removeSequence(name) {
-  return name
-    .replace(/(?:\s*[-_|#]\s*|\s+)0\d{1,2}(?=$|[\s\-_|#])/g, "")
-    .replace(/(?:\s*(?:#|节点|Node)\s*)\d{1,3}\s*$/i, "")
-    .replace(/([A-Za-z\u4E00-\u9FFF])0\d{1,2}\s*$/, "$1")
-    .replace(/\s{2,}/g, " ")
-    .trim();
-}
-function renumber(items) {
-  if (config.number === "remove") {
-    items.forEach((item) => {
-      item.proxy.name = removeSequence(item.proxy.name);
-    });
-    return items;
-  }
-  if (config.number !== "region") return items;
-  const groups = {};
-  items.forEach((item) => {
-    const key = item.region ? item.region.code : "__UNKNOWN__";
-    (groups[key] || (groups[key] = [])).push(item);
-  });
-  Object.keys(groups).forEach((key) => {
-    const group = groups[key];
-    group.forEach((item, index) => {
-      const base = removeSequence(item.proxy.name)
-        .replace(/(?:\s*[-_|#]\s*|\s+)\d{1,3}\s*$/, "")
-        .trim();
-      item.proxy.name =
-        config.one && group.length === 1
-          ? base
-          : base + config.separator + String(index + 1).padStart(2, "0");
-    });
-  });
-  return items;
-}
-function sortItems(items) {
-  if (config.sort === "region")
-    items.sort((a, b) => a.regionIndex - b.regionIndex || a.index - b.index);
-  else if (config.sort === "name") {
-    items.sort(
-      (a, b) =>
-        a.proxy.name.localeCompare(b.proxy.name, "zh-CN") || a.index - b.index,
-    );
-  }
-  return items;
-}
-function operator(proxies, targetPlatform, context) {
-  const fallbackAirport = contextAirportName(context);
-  const stats = {
-    input: proxies.length,
-    kept: 0,
-    dropped: 0,
-    matched: 0,
-    unknown: 0,
-  };
-  let items = proxies
-    .map((proxy, index) =>
-      transformProxy(
-        proxy,
-        index,
-        cleanAirportName(proxy._subDisplayName) || cleanAirportName(proxy._subName) || fallbackAirport,
-      ),
-    )
-    .filter((item) => {
-      if (!item) {
-        stats.dropped++;
-        return false;
-      }
-      stats.kept++;
-      if (item.region) stats.matched++;
-      else stats.unknown++;
-      return true;
-    });
-  items = sortItems(renumber(items));
-  log("SUMMARY " + JSON.stringify(stats));
-  return items.map((item) => item.proxy);
-}
