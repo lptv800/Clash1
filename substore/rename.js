@@ -52,7 +52,14 @@
  *   debug=true|false            输出匹配、过滤和统计日志，默认 false
  */
 
-const inArg = typeof $arguments === "undefined" ? {} : $arguments;
+const inArg = typeof $arguments === "undefined" ? {
+  // 在这里手动写死参数，无需通过链接传参
+  number: "region",  // 按地区重新编号 (01, 02...)
+  sort: "region",    // 按地区排序
+  one: true,         // 单节点不添加序号
+  format: "compact", // 紧凑格式
+  // name: "昆仑"    // 如果你想强制提取机场名为昆仑，可以取消这行注释
+} : $arguments;
 
 function decode(value, fallback) {
   if (value === undefined || value === null || value === "") return fallback;
