@@ -6,22 +6,19 @@ function operator(proxies, targetPlatform, context) {
     "联系", "邮箱", "工单"
   ];
 
-  // 如果你希望强制统一成某个机场名（比如「昆仑」），填 "昆仑"；留空则按各节点自带的订阅名自动显示
-  const MANUAL_AIRPORT_NAME = "";
+  const MANUAL_AIRPORT_NAME = ""; // 留空自动读取订阅名，填 "昆仑" 可强制覆盖
 
   const REGIONS = [
-    { code: "HK", flag: "🇭🇰", zh: "香港", regex: /(^|[^A-Za-z])(HK|HKG|Hong\s*Kong|Hongkong|香港)([^A-Za-z]|$)/i, index: 1 },
-    { code: "TW", flag: "🇨🇳", zh: "台湾", regex: /(^|[^A-Za-z])(TW|台湾|台灣|Taiwan)([^A-Za-z]|$)/i, index: 2 },
-    { code: "JP", flag: "🇯🇵", zh: "日本", regex: /(^|[^A-Za-z])(JP|日本|Japan|东京|大阪)([^A-Za-z]|$)/i, index: 3 },
-    { code: "SG", flag: "🇸🇬", zh: "新加坡", regex: /(^|[^A-Za-z])(SG|新加坡|Singapore|狮城)([^A-Za-z]|$)/i, index: 4 },
-    { code: "US", flag: "🇺🇸", zh: "美国", regex: /(^|[^A-Za-z])(US|美国|United\s*States|USA|洛杉矶|纽约|硅谷)([^A-Za-z]|$)/i, index: 5 },
-    { code: "KR", flag: "🇰🇷", zh: "韩国", regex: /(^|[^A-Za-z])(KR|韩国|Korea)([^A-Za-z]|$)/i, index: 6 },
-    { code: "GB", flag: "🇬🇧", zh: "英国", regex: /(^|[^A-Za-z])(UK|GB|英国|United\s*Kingdom|伦敦)([^A-Za-z]|$)/i, index: 7 },
-    { code: "DE", flag: "🇩🇪", zh: "德国", regex: /(^|[^A-Za-z])(DE|德国|Germany|法兰克福)([^A-Za-z]|$)/i, index: 8 }
+    { code: "HK", flag: "🇭🇰", zh: "香港", regex: /HK|HKG|Hong\s*Kong|Hongkong|香港/i, index: 1 },
+    { code: "TW", flag: "🇨🇳", zh: "台湾", regex: /TW|台湾|台灣|Taiwan/i, index: 2 },
+    { code: "JP", flag: "🇯🇵", zh: "日本", regex: /JP|日本|Japan/i, index: 3 },
+    { code: "SG", flag: "🇸🇬", zh: "新加坡", regex: /SG|新加坡|Singapore|狮城/i, index: 4 },
+    { code: "US", flag: "🇺🇸", zh: "美国", regex: /US|美国|United\s*States|USA/i, index: 5 },
+    { code: "KR", flag: "🇰🇷", zh: "韩国", regex: /KR|韩国|Korea/i, index: 6 },
+    { code: "GB", flag: "🇬🇧", zh: "英国", regex: /UK|GB|英国|United\s*Kingdom/i, index: 7 },
+    { code: "DE", flag: "🇩🇪", zh: "德国", regex: /DE|德国|Germany/i, index: 8 }
   ];
   // =========================================
-
-  const PROTECT_WORDS = /^(HKT|HGC|HKBN|IPLC|IEPL|BGP|CN2|GIA|GT|ISP|VPS|SS|SSR|VMESS|VLESS|TROJAN|HYSTERIA2?|TUIC|ANYTLS)$/i;
 
   function cleanAirport(value) {
     const text = String(value || "").trim();
@@ -53,54 +50,52 @@ function operator(proxies, targetPlatform, context) {
     return { code: "UN", flag: "🏳️", zh: "未知", index: 99 };
   }
 
-  // 温和剥离：保留有效名称，不误伤缩写，支持多机场各种花式命名
   function getFeature(name, airport) {
     let n = name;
 
-    // 1. 去掉已有的括号机场名（「」/『』/【】/[]）
+    // 1. 去已有括号机场名
     n = n.replace(/「[^」]*」|『[^』]*』|【[^】]*】|\[[^\]]*\]/g, " ");
 
-    // 2. 去掉国旗表情
+    // 2. 去国旗
     n = n.replace(/(?:[\uD83C][\uDDE6-\uDDFF]){2}/g, " ");
 
-    // 3. 去掉末尾序号（01、02、1、2、#1、节点1等）
-    n = n
-      .replace(/(?:#|节点|Node)\s*\d{1,3}\s*$/i, " ")
-      .replace(/\d{1,3}\s*$/, " ");
+    // 3. 去掉明确编号 #1 / 节点1 / Node1
+    n = n.replace(/(?:#|节点|Node)\s*\d+\s*/gi, " ");
 
-    // 4. 按常见分隔符切词
+    // 4. 去“中文/英文后面的 1-3 位数字”，例如 高速05、家宽02、东京04、CMCU01
+    n = n.replace(/([A-Za-z\u4E00-\u9FFF])0?\d{1,3}(?=$|[\s|·\-_,])/g, "$1 ");
+
+    // 5. 按分隔符切词
     const tokens = n.split(/[|·\-_,\s\/\\:：]+/).filter(Boolean);
 
     const kept = [];
-    for (const raw of tokens) {
-      const tok = raw.trim();
+    for (let tok of tokens) {
+      tok = tok.trim();
       if (!tok) continue;
 
-      // 保护有效缩写
-      if (PROTECT_WORDS.test(tok)) {
-        kept.push(tok.toUpperCase());
-        continue;
-      }
-
-      // 去掉与机场名完全相同的词
+      // 去掉与机场名相同的词
       if (airport && tok.toLowerCase() === airport.toLowerCase()) continue;
 
-      // 去掉地区词
-      let isRegionOnly = false;
-      for (const r of REGIONS) {
-        const stripped = tok
-          .replace(/HK|HKG|Hong\s*Kong|Hongkong|香港|TW|台湾|台灣|Taiwan|JP|日本|Japan|东京|大阪|SG|新加坡|Singapore|狮城|US|美国|USA|United\s*States|KR|韩国|Korea|UK|GB|英国|United\s*Kingdom|DE|德国|Germany/gi, "");
-        if (stripped.trim() === "" && stripped !== tok) {
-          isRegionOnly = true;
-          break;
-        }
-      }
-      if (isRegionOnly) continue;
+      // 判断是否纯地区词
+      const stripped = tok.replace(
+        /HK|HKG|Hong\s*Kong|Hongkong|香港|TW|台湾|台灣|Taiwan|JP|日本|Japan|SG|新加坡|Singapore|狮城|US|美国|United\s*States|USA|KR|韩国|Korea|UK|GB|英国|United\s*Kingdom|DE|德国|Germany/gi,
+        ""
+      ).trim();
 
-      // 去掉开头的纯英文乱码前缀（如 HkKL、hk、CMLiu 等），但受保护缩写已放行
-      if (/^[A-Za-z]{2,6}$/.test(tok) && /^[a-z][A-Za-z]*$/.test(tok)) continue;
+      // 纯地区词直接丢弃
+      if (stripped === "" && stripped !== tok) continue;
 
-      kept.push(tok);
+      // 如果是 JPKL / HkKL 这种：去掉前面地区代码，保留后面的 KL
+      let cleaned = tok.replace(/^(HK|TW|JP|SG|US|KR|UK|GB|DE)(?=[A-Za-z]{2,})/i, "");
+      cleaned = cleaned.replace(/^(香港|台湾|台灣|日本|新加坡|美国|韩国|英国|德国)/, "");
+      cleaned = cleaned.trim();
+
+      if (!cleaned) continue;
+
+      // 去掉残余纯数字
+      if (/^0?\d{1,3}$/.test(cleaned)) continue;
+
+      kept.push(cleaned);
     }
 
     return kept.join(" ").trim() || "节点";
